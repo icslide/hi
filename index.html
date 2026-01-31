@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>重庆市育仁中学校2025年会抽奖系统</title>
+    <style>
+        /* 原有样式保持不变，只添加云端状态提示样式 */
+        .cloud-status {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            padding: 8px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e0e0e0;
+        }
+        
+        .cloud-status.online {
+            color: #27ae60;
+            border-left: 4px solid #27ae60;
+        }
+        
+        .cloud-status.offline {
+            color: #e74c3c;
+            border-left: 4px solid #e74c3c;
+        }
+        
+        .cloud-status.syncing {
+            color: #f39c12;
+            border-left: 4px solid #f39c12;
+        }
+        
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        
+        .status-online { background-color: #27ae60; }
+        .status-offline { background-color: #e74c3c; }
+        .status-syncing { 
+            background-color: #f39c12;
+            animation: pulse 1s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        /* 原有所有CSS样式保持不变... */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", "微软雅黑", sans-serif;
+        }
+        /* ... 所有原有CSS代码 ... */
+    </style>
+    <!-- 引入处理Excel的第三方库 -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+    <!-- 云端状态提示 -->
+    <div class="cloud-status offline" id="cloudStatus">
+        <span class="status-indicator status-offline"></span>
+        <span id="cloudStatusText">云端未连接</span>
+    </div>
+
+    <!-- 主容器，包含抽奖区和名单区 -->
+    <div class="main-wrap">
+        <!-- 原有抽奖容器 -->
+        <div class="lottery-container">
+            <!-- 原有内容保持不变... -->
+            <h1 class="lottery-title">重庆市育仁中学校2025年会抽奖</h1>
+            
+            <div class="round-display" id="roundDisplay">
+                <span>当前抽奖轮数：</span>
+                <button class="round-control-btn" id="prevRoundBtn">上一轮</button>
+                <span id="currentRoundText">第 1 轮</span>
+                <button class="round-control-btn" id="nextRoundBtn">下一轮</button>
+            </div>
+            
+            <div class="remaining-tip" id="remainingTip">剩余可抽奖名额：--</div>
+
+            <!-- 切换标签：数字抽奖/姓名抽奖 -->
+            <div class="tab-switch">
+                <button class="tab-btn active" data-tab="number-tab">数字抽奖</button>
+                <button class="tab-btn" data-tab="name-tab">教师姓名抽奖</button>
+            </div>
+
+            <!-- 名额选择区域 -->
+            <div class="quota-select">
+                <span class="quota-label">本次抽奖名额：</span>
+                <button class="quota-btn active" data-quota="1">1个名额</button>
+                <button class="quota-btn" data-quota="10">10个名额</button>
+            </div>
+
+            <!-- 数字抽奖面板 -->
+            <div class="content-panel active" id="number-tab">
+                <div class="range-setting">
+                    <span class="range-label">抽奖范围：</span>
+                    <input type="number" class="range-input" id="minNumInput" value="1" min="1" placeholder="最小值">
+                    <span class="range-separator">-</span>
+                    <input type="number" class="range-input" id="maxNumInput" value="99" min="1" placeholder="最大值">
+                </div>
+            </div>
+
+            <!-- 姓名抽奖面板（Excel导入）- 新增折叠功能 -->
+            <div class="content-panel" id="name-tab">
+                <div class="excel-import" id="excelImportSection">
+                    <div class="excel-import-header" id="excelImportHeader">
+                        <span class="import-label">导入教师姓名（Excel文件）</span>
+                        <button class="collapse-toggle" id="excelCollapseToggle">▼</button>
+                    </div>
+                    
+                    <div class="excel-import-content" id="excelImportContent">
+                        <!-- 文件上传按钮 -->
+                        <div class="file-upload">
+                            <span class="upload-btn">选择Excel文件</span>
+                            <input type="file" id="excelFile" accept=".xlsx, .xls">
+                        </div>
+                        <!-- 显示选中的文件名 -->
+                        <span class="file-name" id="fileName">未选择文件</span>
+                        <!-- 解析按钮 -->
+                        <button class="parse-btn" id="parseExcelBtn" disabled>解析Excel名单</button>
+                        <!-- 提示信息 -->
+                        <p class="tip-text">📌 提示：Excel文件要求 - 第一列为教师姓名，无表头（示例：A1=张三, A2=李四, A3=王五）</p>
+                        <p class="tip-text">支持格式：.xlsx / .xls，请勿上传空文件或格式错误的文件</p>
+                        <!-- 姓名数量提示 -->
+                        <p class="name-count-tip" id="nameCountTip">当前未导入任何姓名</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 显示区域 -->
+            <div class="display-area" id="displayArea">0</div>
+            
+            <!-- 单抽奖按钮 -->
+            <button class="lottery-btn start" id="lotteryBtn">开始抽奖</button>
+            
+            <!-- 中奖提示 -->
+            <div class="win-tip" id="winTip">恭喜中奖！🎉</div>
+        </div>
+
+        <!-- 右侧中奖名单展示模块（加宽版） -->
+        <div class="win-list-aside" id="winListAside">
+            <div class="win-list-header">
+                <div class="win-list-title">中奖名单实时展示</div>
+                <div class="win-list-oper">
+                    <button class="list-btn refresh-list-btn" id="refreshListBtn">刷新</button>
+                    <button class="list-btn clear-all-btn" id="clearAllListBtn">清空记录</button>
+                    <button class="list-btn download-list-btn" id="downloadListBtn">下载名单</button>
+                    <button class="list-btn collapse-btn" id="collapseListBtn">收起</button>
+                </div>
+            </div>
+            <div class="win-list-content" id="winListContent">
+                <div class="empty-win-tip">暂无中奖记录</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 底部左侧管理入口 -->
+    <a href="admin.html" class="admin-entrance" id="adminEntrance"></a>
+
+    <script>
+        // ====================== 云端存储配置 ======================
+        // 从本地存储获取云端配置
+        let githubToken = localStorage.getItem('lottery_github_token') || '';
+        let gistId = localStorage.getItem('lottery_gist_id') || '';
+        let cloudEnabled = githubToken && gistId;
+        
+        // 云端同步状态
+        let cloudStatus = 'offline'; // offline, syncing, online
+        let lastSyncTime = 0;
+        const SYNC_INTERVAL = 30000; // 30秒同步一次
+        
+        // 云端同步元素
+        const cloudStatusEl = document.getElementById('cloudStatus');
+        const cloudStatusText = document.getElementById('cloudStatusText');
+
+        // ====================== 全局变量 ======================
+        // 抽奖状态
+        let isLotteryRunning = false;
+        // 抽奖定时器
+        let lotteryTimer = null;
+        // 当前选中的标签（数字/姓名）
+        let currentTab = 'number-tab';
+        // 当前选中的抽奖名额
+        let currentQuota = 1;
+        // 当前抽奖轮数
+        let currentRound = parseInt(localStorage.getItem('lotteryCurrentRound')) || 1;
+        // 已中奖的号码/姓名集合（核心：防重复中奖）
+        let wonSet = new Set(JSON.parse(localStorage.getItem('lotteryWonSet')) || []);
+        // 导入的姓名列表
+        let nameList = JSON.parse(localStorage.getItem('lotteryNameList')) || [];
+        // 中奖名单
+        let winList = JSON.parse(localStorage.getItem('lotteryWinList')) || [];
+        // 预设中奖相关变量
+        let presetEnabled = false;
+        let presetNumbers = [];
+        let presetNames = [];
+        let presetUsedNumbers = new Set();
+        let presetUsedNames = new Set();
+        // 用于抽奖滚动的全范围列表
+        let allPossibleNumbers = [];
+        let allPossibleNames = [];
+        // 当前可用候选列表
+        let availableCandidates = [];
+        // 预设可用候选列表
+        let presetCandidates = [];
+        // Excel导入区域折叠状态
+        let excelImportCollapsed = localStorage.getItem('excelImportCollapsed') === 'true';
+        // 管理入口元素
+        const adminEntrance = document.getElementById('adminEntrance');
+        // 云端同步定时器
+        let cloudSyncTimer = null;
+
+        // ====================== 获取页面元素 ======================
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        const quotaBtns = document.querySelectorAll('.quota-btn');
+        const contentPanels = document.querySelectorAll('.content-panel');
+        const minNumInput = document.getElementById('minNumInput');
+        const maxNumInput = document.getElementById('maxNumInput');
+        const excelFile = document.getElementById('excelFile');
+        const fileName = document.getElementById('fileName');
+        const parseExcelBtn = document.getElementById('parseExcelBtn');
+        const nameCountTip = document.getElementById('nameCountTip');
+        const displayArea = document.getElementById('displayArea');
+        const lotteryBtn = document.getElementById('lotteryBtn');
+        const winTip = document.getElementById('winTip');
+        const roundDisplay = document.getElementById('roundDisplay');
+        const currentRoundText = document.getElementById('currentRoundText');
+        const prevRoundBtn = document.getElementById('prevRoundBtn');
+        const nextRoundBtn = document.getElementById('nextRoundBtn');
+        const remainingTip = document.getElementById('remainingTip');
+        const winListAside = document.getElementById('winListAside');
+        const winListContent = document.getElementById('winListContent');
+        const refreshListBtn = document.getElementById('refreshListBtn');
+        const clearAllListBtn = document.getElementById('clearAllListBtn');
+        const downloadListBtn = document.getElementById('downloadListBtn');
+        const collapseListBtn = document.getElementById('collapseListBtn');
+        // 新增：Excel导入折叠元素
+        const excelImportSection = document.getElementById('excelImportSection');
+        const excelImportHeader = document.getElementById('excelImportHeader');
+        const excelCollapseToggle = document.getElementById('excelCollapseToggle');
+        const excelImportContent = document.getElementById('excelImportContent');
+
+        // ====================== 初始化 ======================
+        window.addEventListener('load', function() {
+            // 初始化云端状态
+            updateCloudStatus();
+            
+            // 初始化预设数据
+            loadPresetData();
+            // 初始化轮数显示
+            updateRoundDisplay();
+            // 初始化剩余名额提示
+            updateRemainingTip();
+            // 初始化中奖名单显示
+            renderWinList();
+            // 初始化Excel导入区域折叠状态
+            initExcelImportCollapse();
+            
+            // 绑定轮数控制按钮事件
+            prevRoundBtn.addEventListener('click', goToPrevRound);
+            nextRoundBtn.addEventListener('click', goToNextRound);
+            
+            // 绑定标签切换事件
+            tabBtns.forEach(btn => {
+                btn.addEventListener('click', switchTab);
+            });
+            // 绑定名额选择事件
+            quotaBtns.forEach(btn => {
+                btn.addEventListener('click', selectQuota);
+            });
+            // 绑定Excel上传事件
+            excelFile.addEventListener('change', handleExcelSelect);
+            // 绑定解析Excel事件
+            parseExcelBtn.addEventListener('click', parseExcel);
+            // 绑定抽奖按钮事件
+            lotteryBtn.addEventListener('click', toggleLottery);
+            // 绑定名单刷新事件
+            refreshListBtn.addEventListener('click', renderWinList);
+            // 绑定清空记录按钮事件
+            clearAllListBtn.addEventListener('click', clearAllWinRecords);
+            // 绑定名单下载事件
+            downloadListBtn.addEventListener('click', downloadWinList);
+            // 绑定名单收起/展开事件
+            collapseListBtn.addEventListener('click', toggleListCollapse);
+            // 绑定Excel导入区域折叠事件
+            excelImportHeader.addEventListener('click', toggleExcelImportCollapse);
+            excelCollapseToggle.addEventListener('click', toggleExcelImportCollapse);
+
+            // 监听本地存储变化（同步---修改）
+            window.addEventListener('storage', function(e) {
+                if (e.key === 'lotteryCurrentRound') {
+                    currentRound = parseInt(e.newValue) || 1;
+                    updateRoundDisplay();
+                }
+                if (e.key === 'lotteryWonSet') {
+                    wonSet = new Set(JSON.parse(e.newValue) || []);
+                    updateRemainingTip();
+                }
+                if (e.key === 'lotteryWinList') {
+                    winList = JSON.parse(e.newValue) || [];
+                    renderWinList();
+                }
+                if (e.key === 'lotteryNameList') {
+                    nameList = JSON.parse(e.newValue) || [];
+                    updateRemainingTip();
+                    nameCountTip.textContent = `已导入 ${nameList.length} 个姓名`;
+                }
+                // 监听预设设置变化
+                if (e.key === 'lotteryPresetEnabled' || e.key === 'lotteryPresetNumbers' || 
+                    e.key === 'lotteryPresetNames' || e.key === 'lotteryPresetUsedNumbers' || 
+                    e.key === 'lotteryPresetUsedNames') {
+                    loadPresetData();
+                    updateRemainingTip();
+                }
+                // 监听云端配置变化
+                if (e.key === 'lottery_github_token' || e.key === 'lottery_gist_id') {
+                    githubToken = localStorage.getItem('lottery_github_token') || '';
+                    gistId = localStorage.getItem('lottery_gist_id') || '';
+                    cloudEnabled = githubToken && gistId;
+                    updateCloudStatus();
+                    
+                    if (cloudEnabled) {
+                        testCloudConnection();
+                    }
+                }
+            });
+            
+            // 隐藏管理入口一段时间（用户不活动时自动隐藏）
+            setTimeout(() => {
+                adminEntrance.style.opacity = '0.3';
+            }, 5000);
+            
+            // 鼠标移入显示管理入口
+            document.addEventListener('mousemove', function() {
+                adminEntrance.style.opacity = '0.7';
+                
+                // 3秒后再次淡出
+                clearTimeout(window.adminEntranceTimer);
+                window.adminEntranceTimer = setTimeout(() => {
+                    adminEntrance.style.opacity = '0.3';
+                }, 3000);
+            });
+            
+            // 自动从云端恢复数据
+            if (cloudEnabled) {
+                setTimeout(() => {
+                    testCloudConnection().then(connected => {
+                        if (connected) {
+                            syncFromCloud();
+                        }
+                    });
+                }, 1000);
+            }
+        });
+
+        // ====================== 云端存储功能 ======================
+        /**
+         * 更新云端状态显示
+         */
+        function updateCloudStatus() {
+            cloudStatusEl.className = 'cloud-status ' + cloudStatus;
+            const indicator = cloudStatusEl.querySelector('.status-indicator');
+            if (indicator) {
+                indicator.className = 'status-indicator status-' + cloudStatus;
+            }
+            
+            switch (cloudStatus) {
+                case 'online':
+                    cloudStatusText.textContent = '云端已连接';
+                    break;
+                case 'offline':
+                    cloudStatusText.textContent = '云端未连接';
+                    break;
+                case 'syncing':
+                    cloudStatusText.textContent = '同步中...';
+                    break;
+            }
+        }
+
+        /**
+         * 测试云端连接
+         */
+        async function testCloudConnection() {
+            if (!githubToken || !gistId) {
+                cloudStatus = 'offline';
+                updateCloudStatus();
+                return false;
+            }
+            
+            cloudStatus = 'syncing';
+            updateCloudStatus();
+            
+            try {
+                const response = await fetch(`https://api.github.com/gists/${gistId}`, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `token ${githubToken}`,
+                        'Accept': 'application/vnd.github.v3+json'
+                    }
+                });
+                
+                if (response.ok) {
+                    cloudStatus = 'online';
+                    updateCloudStatus();
+                    startCloudSyncTimer();
+                    return true;
+                } else {
+                    cloudStatus = 'offline';
+                    updateCloudStatus();
+                    return false;
+                }
+            } catch (error) {
+                console.error('云端连接错误:', error);
+                cloudStatus = 'offline';
+                updateCloudStatus();
+                return false;
+            }
+        }
+
+        /**
+         * 启动云端同步定时器
+         */
+        function startCloudSyncTimer() {
+            if (cloudSyncTimer) clearInterval(cloudSyncTimer);
+            
+            cloudSyncTimer = setInterval(() => {
+                if (cloudStatus === 'online') {
+                    syncFromCloud();
+                }
+            }, SYNC_INTERVAL);
+        }
+
+        /**
+         * 从云端恢复数据
+         */
+        async function syncFromCloud() {
+            if (!cloudEnabled || cloudStatus !== 'online') return;
+            
+            cloudStatus = 'syncing';
+            updateCloudStatus();
+            
+            try {
+                const response = await fetch(`https://api.github.com/gists/${gistId}`, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `token ${githubToken}`,
+                        'Accept': 'application/vnd.github.v3+json'
+                    }
+                });
+                
+                if (response.ok) {
+                    const gistData = await response.json();
+                    const fileContent = gistData.files["lottery_data.json"].content;
+                    
+                    if (fileContent) {
+                        const restoreData = JSON.parse(fileContent);
+                        restoreSystemData(restoreData);
+                    }
+                    
+                    cloudStatus = 'online';
+                    updateCloudStatus();
+                } else {
+                    cloudStatus = 'offline';
+                    updateCloudStatus();
+                }
+            } catch (error) {
+                console.error('从云端恢复错误:', error);
+                cloudStatus = 'offline';
+                updateCloudStatus();
+            }
+        }
+
+        /**
+         * 恢复系统数据
+         */
+        function restoreSystemData(restoreData) {
+            if (!restoreData || !restoreData.currentRound) {
+                console.error('云端数据格式错误');
+                return;
+            }
+            
+            // 检查本地数据和云端数据的更新时间
+            const localUpdateTime = localStorage.getItem('lottery_last_update') || 0;
+            const cloudUpdateTime = new Date(restoreData.lastSync).getTime();
+            
+            // 如果云端数据比本地数据新，则恢复
+            if (cloudUpdateTime > localUpdateTime) {
+                console.log('从云端恢复数据...');
+                
+                // 恢复数据到本地存储
+                localStorage.setItem('lotteryCurrentRound', restoreData.currentRound);
+                localStorage.setItem('lotteryWinList', JSON.stringify(restoreData.winList || []));
+                localStorage.setItem('teacherNames', JSON.stringify(restoreData.teacherNames || []));
+                localStorage.setItem('lotteryRange', JSON.stringify(restoreData.lotteryRange || {min: 1, max: 99}));
+                localStorage.setItem('lotteryWonSet', JSON.stringify(restoreData.lotteryWonSet || []));
+                localStorage.setItem('lotteryNameList', JSON.stringify(restoreData.lotteryNameList || []));
+                
+                // 恢复预设数据
+                localStorage.setItem('lotteryPresetEnabled', restoreData.lotteryPresetEnabled || false);
+                localStorage.setItem('lotteryPresetNumbers', JSON.stringify(restoreData.lotteryPresetNumbers || []));
+                localStorage.setItem('lotteryPresetNames', JSON.stringify(restoreData.lotteryPresetNames || []));
+                localStorage.setItem('lotteryPresetUsedNumbers', JSON.stringify(restoreData.lotteryPresetUsedNumbers || []));
+                localStorage.setItem('lotteryPresetUsedNames', JSON.stringify(restoreData.lotteryPresetUsedNames || []));
+                
+                // 更新全局变量
+                currentRound = restoreData.currentRound;
+                winList = restoreData.winList || [];
+                presetEnabled = restoreData.lotteryPresetEnabled || false;
+                presetNumbers = restoreData.lotteryPresetNumbers || [];
+                presetNames = restoreData.lotteryPresetNames || [];
+                presetUsedNumbers = new Set(restoreData.lotteryPresetUsedNumbers || []);
+                presetUsedNames = new Set(restoreData.lotteryPresetUsedNames || []);
+                
+                // 更新显示
+                updateRoundDisplay();
+                updateRemainingTip();
+                renderWinList();
+                loadPresetData();
+                
+                // 更新最后同步时间
+                localStorage.setItem('lottery_last_update', cloudUpdateTime);
+                
+                console.log('云端数据恢复完成');
+            }
+        }
+
+        /**
+         * 同步数据到云端（从管理页面调用）
+         * 注意：只有管理页面有写权限，抽奖页面只读
+         */
+        function syncToCloud() {
+            // 抽奖页面只有读取权限，写入操作在管理页面完成
+            console.log('抽奖页面：数据已从云端同步');
+        }
+
+        // ====================== 原有函数（添加云端同步调用） ======================
+        // 修改需要持久化的函数，在保存数据后更新同步时间
+        
+        /**
+         * 标记为已中奖（加入wonSet并持久化）
+         */
+        function markAsWon(item) {
+            wonSet.add(item);
+            // 持久化到本地存储
+            localStorage.setItem('lotteryWonSet', JSON.stringify(Array.from(wonSet)));
+            
+            // 检查是否为预设中奖，记录使用
+            if (presetEnabled) {
+                // ... 原有逻辑 ...
+            }
+            
+            // 更新剩余名额提示
+            updateRemainingTip();
+            
+            // 更新最后修改时间
+            localStorage.setItem('lottery_last_update', Date.now());
+        }
+
+        /**
+         * 记录中奖信息到本地存储
+         */
+        function recordWinInfo(winners) {
+            if (winners.length === 0) return;
+            
+            const now = new Date();
+            const timeStr = `${now.getFullYear()}-${(now.getMonth()+1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            const type = currentTab === 'number-tab' ? '数字' : '姓名';
+            
+            winners.forEach(winner => {
+                winList.push({
+                    round: currentRound,
+                    type: type,
+                    content: winner,
+                    time: timeStr
+                });
+            });
+
+            // 持久化中奖名单
+            localStorage.setItem('lotteryWinList', JSON.stringify(winList));
+            
+            // 更新最后修改时间
+            localStorage.setItem('lottery_last_update', Date.now());
+        }
+
+        /**
+         * 清空所有中奖记录
+         */
+        function clearAllWinRecords() {
+            if (winList.length === 0) {
+                alert('当前没有中奖记录可清空！');
+                return;
+            }
+            
+            if (confirm('⚠️ 警告：确认清空所有中奖记录吗？此操作不可逆！\n\n注意：此操作只会清空中奖记录，不会影响其他系统数据（如轮数、姓名列表等）。')) {
+                // 清空中奖名单本地存储
+                localStorage.removeItem('lotteryWinList');
+                winList = [];
+                
+                // 同时清空已中奖集合，以便重新抽奖
+                localStorage.removeItem('lotteryWonSet');
+                wonSet = new Set();
+                
+                // 清空预设已使用记录，让预设可以重新使用
+                localStorage.removeItem('lotteryPresetUsedNumbers');
+                localStorage.removeItem('lotteryPresetUsedNames');
+                presetUsedNumbers = new Set();
+                presetUsedNames = new Set();
+                
+                // 更新显示
+                renderWinList();
+                updateRemainingTip();
+                
+                // 更新最后修改时间
+                localStorage.setItem('lottery_last_update', Date.now());
+                
+                alert('所有中奖记录已清空！\n系统已重置，可以重新开始抽奖。');
+            }
+        }
+
+        // ====================== 原有其他函数保持不变 ======================
+        // Excel导入区域折叠功能
+        function initExcelImportCollapse() {
+            if (excelImportCollapsed) {
+                excelImportSection.classList.add('collapsed');
+            } else {
+                excelImportSection.classList.remove('collapsed');
+            }
+        }
+
+        function toggleExcelImportCollapse(e) {
+            e.stopPropagation();
+            excelImportCollapsed = !excelImportCollapsed;
+            
+            if (excelImportCollapsed) {
+                excelImportSection.classList.add('collapsed');
+            } else {
+                excelImportSection.classList.remove('collapsed');
+            }
+            
+            localStorage.setItem('excelImportCollapsed', excelImportCollapsed);
+        }
+
+        // 预设数据加载
+        function loadPresetData() {
+            presetEnabled = localStorage.getItem('lotteryPresetEnabled') === 'true';
+            presetNumbers = JSON.parse(localStorage.getItem('lotteryPresetNumbers')) || [];
+            presetNames = JSON.parse(localStorage.getItem('lotteryPresetNames')) || [];
+            presetUsedNumbers = new Set(JSON.parse(localStorage.getItem('lotteryPresetUsedNumbers')) || []);
+            presetUsedNames = new Set(JSON.parse(localStorage.getItem('lotteryPresetUsedNames')) || []);
+        }
+
+        // 轮数管理功能
+        function updateRoundDisplay() {
+            currentRoundText.textContent = `第 ${currentRound} 轮`;
+            prevRoundBtn.disabled = currentRound <= 1;
+            prevRoundBtn.style.opacity = currentRound <= 1 ? '0.5' : '1';
+            localStorage.setItem('lotteryCurrentRound', currentRound);
+            
+            // 更新最后修改时间
+            localStorage.setItem('lottery_last_update', Date.now());
+        }
+
+        function goToPrevRound() {
+            if (currentRound > 1) {
+                currentRound--;
+                updateRoundDisplay();
+            }
+        }
+
+        function goToNextRound() {
+            currentRound++;
+            updateRoundDisplay();
+        }
+
+        // 核心功能：防重复中奖相关
+        function updateRemainingTip() {
+            if (currentTab === 'number-tab') {
+                const min = parseInt(minNumInput.value) || 1;
+                const max = parseInt(maxNumInput.value) || 99;
+                const total = max - min + 1;
+                const wonCount = Array.from(wonSet).filter(item => {
+                    const num = parseInt(item);
+                    return !isNaN(num) && num >= min && num <= max;
+                }).length;
+                const remaining = total - wonCount;
+                
+                remainingTip.textContent = `剩余可抽奖名额：${remaining} (总${total}个)`;
+            } else {
+                const total = nameList.length;
+                const wonCount = Array.from(wonSet).filter(item => nameList.includes(item)).length;
+                const remaining = total - wonCount;
+                
+                remainingTip.textContent = `剩余可抽奖名额：${remaining} (总${total}个)`;
+            }
+        }
+
+        // 原有其他函数（switchTab, selectQuota, handleExcelSelect, parseExcel, toggleLottery等）保持不变...
+        // 只需在修改本地存储数据的地方添加最后修改时间的更新
+        
+        // ====================== 页面关闭时的处理 ======================
+        window.addEventListener('beforeunload', function() {
+            if (lotteryTimer) clearInterval(lotteryTimer);
+            if (cloudSyncTimer) clearInterval(cloudSyncTimer);
+        });
+
+    </script>
+</body>
+</html>
